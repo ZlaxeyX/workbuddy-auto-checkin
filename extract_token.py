@@ -258,6 +258,15 @@ def score(cand: Dict[str, Any]) -> int:
     s = 0
     if "exp" in p:
         s += 5
+        # 剩余有效期越长越优先：每天 1 分，上限 30 分。
+        # 客户端内存里常同时存在多个未过期 token，不选最长的会导致提前一个月再次失效。
+        try:
+            import time
+            remaining_days = (int(p["exp"]) - time.time()) / 86400
+            if remaining_days > 0:
+                s += min(int(remaining_days), 30)
+        except (TypeError, ValueError):
+            pass
     for k in GOOD_KEYS:
         if k in p:
             s += 2
