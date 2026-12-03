@@ -124,7 +124,27 @@ function Resolve-Python {
         Fail "指定的 PythonPath 不存在: $Explicit"
     }
 
-    $found = @()
+    $candidates = @()
+
+    # 1) 注册表：官方安装器写入的 InstallPath，最可信
+    foreach ($hive in @("HKCU:", "HKLM:")) {
+        $base = Join-Path $hive "Software\Python\PythonCore"
+        if (-not (Test-Path $base)) { continue }
+        Get-ChildItem $base -ErrorAction SilentlyContinue | ForEach-Object {
+            $ip = Join-Path $_.PSPath "InstallPath"
+            if (Test-Path $ip) {
+                $dir = (Get-Item $ip).GetValue("")
+                if ($dir) {
+                    $exe = Join-Path $dir "python.exe"
+                    if (Test-Path $exe) { $candidates += $exe }
+                }
+            }
+        }
+    }
+
+    # 2) 文件扫描：排除 venv 重定向器 stub 与虚拟环境。
+    #    Lib\venv\scripts\nt\python.exe 是 venv redirector，旁边没有 pyvenv.cfg，
+    #    运行即弹 "No pyvenv.cfg file" 模态框并阻塞任务；Scripts\、.venv\ 同理。
     $roots = @(
         (Join-Path $env:USERPROFILE ".workbuddy\binaries\python\versions"),
         (Join-Path $env:LOCALAPPDATA "Programs\Python"),
@@ -132,18 +152,35 @@ function Resolve-Python {
     )
     foreach ($root in $roots) {
         if (-not (Test-Path $root)) { continue }
-        $found += Get-ChildItem -Path $root -Filter "python.exe" -Recurse -ErrorAction SilentlyContinue |
-                  Select-Object -ExpandProperty FullName
-    }
-    if ($found.Count -gt 0) {
-        # 版本号降序，取最新
-        $best = $found | Sort-Object -Descending { ($_ -split 'versions\\|Python')[1] } | Select-Object -First 1
-        return $best
+        $candidates += Get-ChildItem -Path $root -Filter "python.exe" -Recurse -ErrorAction SilentlyContinue |
+            Where-Object {
+                $_.FullName -notmatch '\\Lib\\venv\\' -and
+                $_.FullName -notmatch '\\Scripts\\' -and
+                $_.FullName -notmatch '\\\.?venv\\'
+            } | Select-Object -ExpandProperty FullName
     }
 
+    # 3) PATH 兜底，排除 Microsoft Store 别名（同样是 stub）
     $cmd = Get-Command python.exe -ErrorAction SilentlyContinue
-    if ($cmd) { return $cmd.Source }
-    return $null
+    if ($cmd -and $cmd.Source -notmatch 'WindowsApps') { $candidates += $cmd.Source }
+
+    if ($candidates.Count -eq 0) { return $null }
+
+    # 版本号降序：从目录名解析真实版本号，不再依赖字符串位移排序。
+    # 旧写法 ($_ -split 'versions\\|Python')[1] 因路径含多个 Python 而恒为 '\'，排序失效。
+    $best = $candidates | Sort-Object -Unique | ForEach-Object {
+        $leaf = Split-Path -Leaf (Split-Path -Parent $_)
+        if ($leaf -match '^Python(\d)(\d+)$') {
+            $ver = [version]("{0}.{1}" -f $Matches[1], $Matches[2])
+        } elseif ($leaf -match '^\d+\.\d+(\.\d+)?$') {
+            $ver = [version]$leaf
+        } else {
+            try { $ver = [version](Get-Item $_).VersionInfo.FileVersion } catch { $ver = [version]"0.0" }
+        }
+        [pscustomobject]@{ Path = $_; Ver = $ver }
+    } | Sort-Object Ver -Descending | Select-Object -First 1
+
+    return $best.Path
 }
 
 $py = Resolve-Python -Explicit $PythonPath
@@ -155,13 +192,13 @@ $pyw = Join-Path (Split-Path -Parent $py) "pythonw.exe"
 $runner = if (Test-Path $pyw) { $pyw } else { $py }
 Write-Step "任务执行器: $runner"
 
-# 快速自检：确认脚本能跑
-try {
-    & $py $MainPy --config (Join-Path $ScriptDir "config.json") --show-status *> $null
-    Write-Step "checkin.py 自检通过"
-} catch {
-    Write-Step "警告: checkin.py 自检未通过（不影响注册，可在任务运行时排查）"
-}
+# 快速自检：PowerShell 5.1 不会把外部程序非零退出码变成异常，
+# 必须用 $LASTEXITCODE 显式判断，否则 stub 解释器会一路走到注册完成。
+& $py -c "import sys" *> $null
+if ($LASTEXITCODE -ne 0) { Fail "解释器自检失败（退出码 $LASTEXITCODE）: $py" }
+& $py $MainPy --config (Join-Path $ScriptDir "config.json") --show-status *> $null
+if ($LASTEXITCODE -ne 0) { Write-Step "警告: checkin.py 状态自检返回 $LASTEXITCODE（不影响注册）" }
+else { Write-Step "checkin.py 自检通过" }
 
 # ---------------- 注册 ----------------
 function New-CheckinTask {
