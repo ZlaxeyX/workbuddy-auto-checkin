@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>公众号推文排版 · 一键复制</title>
+<style>
+  body { margin:0; background:#eef1f5; font-family:-apple-system,"Microsoft YaHei",sans-serif; }
+  .toolbar { position:sticky; top:0; z-index:10; background:#fff; border-bottom:1px solid #e3e8ef;
+             padding:14px 20px; display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+  .toolbar h1 { font-size:15px; margin:0; color:#1f2937; font-weight:600; }
+  .btn { background:#2563eb; color:#fff; border:0; border-radius:6px; padding:9px 18px;
+         font-size:14px; cursor:pointer; font-weight:600; }
+  .btn:hover { background:#1d4ed8; }
+  .tip { font-size:12px; color:#6b7280; }
+  .status { font-size:12px; color:#059669; font-weight:600; }
+  .paper { max-width:677px; margin:24px auto 60px; background:#fff; padding:36px 26px 56px;
+           box-shadow:0 2px 16px rgba(0,0,0,.06); border-radius:4px; }
+  .hint { background:#fffbeb; border:1px dashed #f0b429; color:#92400e; font-size:12px;
+          padding:9px 12px; margin:18px 0; border-radius:4px; line-height:1.6; }
+  @media (max-width:720px){ .paper{ margin:12px; padding:24px 16px 40px; } }
+</style>
+</head>
+<body>
+
+<div class="toolbar">
+  <h1>公众号推文 · 一键复制</h1>
+  <button class="btn" id="copyBtn">复制正文（带格式）</button>
+  <span class="tip">复制后到公众号后台正文框 Ctrl+V 粘贴即可</span>
+  <span class="status" id="status"></span>
+</div>
+
+<div class="paper">
+<!-- ===== 以下 article 内容会被复制；黄色提示条不会被复制 ===== -->
+<div id="article">
+
+<p style="font-size:15px;line-height:1.75;color:#3f3f3f;margin:0 0 1.1em 0;letter-spacing:.3px;">有件小事，我惦记了很久。</p>
+
+<p style="font-size:15px;line-height:1.75;color:#3f3f3f;margin:0 0 1.1em 0;letter-spacing:.3px;">WorkBuddy 的「Buddy 加油站」每天能领一次积分，连签 7 天还有额外奖励。点一下，10 秒钟。</p>
+
+<p style="font-size:15px;line-height:1.75;color:#3f3f3f;margin:0 0 1.1em 0;letter-spacing:.3px;">但真正累人的不是那 10 秒，是<strong style="color:#1a1a1a;">一整天都得记着它</strong>。早上想起来怕忘，晚上睡前又确认一遍；真漏了一天，连签清零，前几天攒的劲全白费。</p>
+
+<p style="font-size:15px;line-height:1.75;color:#3f3f3f;margin:0 0 1.1em 0;letter-spacing:.3px;">我断过两次。第三次之前，我决定不跟自己的记性较劲了。</p>
+
+<div class="hint">【插图 1】建议放封面图或 <code>docs/demo.png</code> 体检输出截图。此提示不会复制进公众号。</div>
+
+<h2 style="font-size:18px;line-height:1.5;color:#0f172a;font-weight:700;margin:1.8em 0 .7em 0;padding-left:11px;border-left:4px solid #2563eb;">结果先说</h2>
+
+<p style="font-size:15px;line-height:1.75;color:#3f3f3f;margin:0 0 1.1em 0;letter-spacing:.3px;">到今天，这套东西已经连续跑了 <strong style="color:#1a1a1a;">31 天没断</strong>，全程没手动点过。每天早上的日志里都有一条记录，领没领到、连签几天，写得清清楚楚。</p>
+
+<p style="font-size:15px;line-height:1.75;color:#3f3f3f;margin:0 0 1.1em 0;letter-spacing:.3px;">我把完整代码开源了，MIT，地址在文末。</p>
+
+<h2 style="font-size:18px;line-height:1.5;color:#0f172a;font-weight:700;margin:1.8em 0 .7em 0;padding-left:11px;border-left:4px solid #2563eb;">为什么不是「设个闹钟」</h2>
+
+<p style="font-size:15px;line-height:1.75;color:#3f3f3f;margin:0 0 1.1em 0;letter-spacing:.3px;">最直觉的办法是设个提醒。但提醒只是把「做」这件事换了个时间，你还是得亲自去点，还是得惦记。</p>
+
+<p style="font-size:15px;line-height:1.75;color:#3f3f3f;margin:0 0 1.1em 0;letter-spacing:.3px;">我想要的是<strong style="color:#1a1a1a;">这件事从待办清单里彻底消失</strong>。</p>
+
+<p style="font-size:15px;line-height:1.75;color:#3f3f3f;margin:0 0 1.1em 0;letter-spacing:.3px;">一开始我想过模拟鼠标点击：定时把客户端叫起来，找到那个签到按钮，点一下。这个思路很快就放弃了——界面一改版就废，而且「点了」不等于「领到了」，没个准信。</p>
+
+<p style="font-size:15px;line-height:1.75;color:#3f3f3f;margin:0 0 1.1em 0;letter-spacing:.3px;">所以我先去搞清楚它自己是怎么签到的。</p>
+
+<p style="font-size:15px;line-height:1.75;color:#3f3f3f;margin:0 0 1.1em 0;letter-spacing:.3px;">WorkBuddy 是 Electron 应用，业务代码打包在 <code style="font-family:Consolas,Monaco,monospace;font-size:13px;background:#f1f5f9;padding:2px 5px;border-radius:3px;color:#c7254e;">app.asar</code> 里。虽然是二进制格式，但里面的 JS 基本是明文，按字节搜关键词就能把接口捞出来。签到相关就两个：查状态、执行签到，鉴权是标准 Bearer。</p>
+
+<p style="font-size:15px;line-height:1.75;color:#3f3f3f;margin:0 0 1.1em 0;letter-spacing:.3px;"><strong style="color:#1a1a1a;">这里有个挺关键的发现</strong>：领取函数只有两个调用点，都绑在界面点击上。也就是说，客户端启动时会刷新签到状态，但「领取」这个动作并不是稳定契约，它得有人去点那一下气泡。</p>
+
+<p style="font-size:15px;line-height:1.75;color:#3f3f3f;margin:0 0 1.1em 0;letter-spacing:.3px;">结论就清楚了：只保证客户端开着不够。要真无人值守，得直接调接口。</p>
+
+<p style="font-size:15px;line-height:1.75;color:#3f3f3f;margin:0 0 .7em 0;letter-spacing:.3px;">于是工具做成两条路：</p>
+
+<p style="font-size:15px;line-height:1.75;color:#3f3f3f;margin:0 0 .5em 0;padding-left:1em;letter-spacing:.3px;">· <code style="font-family:Consolas,Monaco,monospace;font-size:13px;color:#2563eb;">token</code> 模式：直连接口，跟界面开不开完全无关</p>
+<p style="font-size:15px;line-height:1.75;color:#3f3f3f;margin:0 0 1.1em 0;padding-left:1em;letter-spacing:.3px;">· <code style="font-family:Consolas,Monaco,monospace;font-size:13px;color:#2563eb;">client</code> 模式：不碰任何凭据，只负责把客户端拉起来，再从日志核验结果</p>
+
+<h2 style="font-size:18px;line-height:1.5;color:#0f172a;font-weight:700;margin:1.8em 0 .7em 0;padding-left:11px;border-left:4px solid #2563eb;">怎么确认「真的领到了」</h2>
+
+<p style="font-size:15px;line-height:1.75;color:#3f3f3f;margin:0 0 1.1em 0;letter-spacing:.3px;">自动化最容易骗自己的地方，是把「请求发出去了」当成「事情办成了」。</p>
+
+<p style="font-size:15px;line-height:1.75;color:#3f3f3f;margin:0 0 1.1em 0;letter-spacing:.3px;">所以我没只看 HTTP 200。客户端会把签到链路写进日志（JSON Lines），里面有完整的证据链：领取成功、加了 100 分、连签第几天。工具去解析这份日志，用真实记录判定成败。</p>
+
+<p style="font-size:15px;line-height:1.75;color:#3f3f3f;margin:0 0 1.1em 0;letter-spacing:.3px;">顺便踩了个小坑：日志时间戳是 <strong style="color:#1a1a1a;">UTC</strong>，比对「今天」要换算本地时区，不然跨零点那会儿会误判。</p>
+
+<div class="hint">【插图 2】放 <code>docs/demo.png</code>（体检输出，含「连签 31 天」）。此提示不会复制进公众号。</div>
+
+<h2 style="font-size:18px;line-height:1.5;color:#0f172a;font-weight:700;margin:1.8em 0 .7em 0;padding-left:11px;border-left:4px solid #2563eb;">三层防重复</h2>
+
+<p style="font-size:15px;line-height:1.75;color:#3f3f3f;margin:0 0 1.1em 0;letter-spacing:.3px;">补签任务、开机补跑、断网重试……一天里可能被触发好几次。要是每次都领一遍，就成事故了。</p>
+
+<p style="font-size:15px;line-height:1.75;color:#3f3f3f;margin:0 0 1.1em 0;letter-spacing:.3px;">叠了三层：本地状态文件记当天已领 → 调接口前先查 <code style="font-family:Consolas,Monaco,monospace;font-size:13px;background:#f1f5f9;padding:2px 5px;border-radius:3px;color:#c7254e;">today_checked_in</code> → 服务端本身按天幂等。任意一层生效都不会重复领。真重复了，服务端也只会回一句「今天已签到」。</p>
+
+<h2 style="font-size:18px;line-height:1.5;color:#0f172a;font-weight:700;margin:1.8em 0 .7em 0;padding-left:11px;border-left:4px solid #2563eb;">关机、断网、睡眠，一个都没落下</h2>
+
+<p style="font-size:15px;line-height:1.75;color:#3f3f3f;margin:0 0 .7em 0;letter-spacing:.3px;">这部分是后来一点点补上的，也是我觉得比「能跑」更值钱的地方：</p>
+
+<p style="font-size:15px;line-height:1.75;color:#3f3f3f;margin:0 0 .5em 0;padding-left:1em;letter-spacing:.3px;">· <strong style="color:#1a1a1a;">关机错过</strong>：计划任务开了 <code style="font-family:Consolas,Monaco,monospace;font-size:13px;color:#2563eb;">StartWhenAvailable</code>，开机后自动补跑</p>
+<p style="font-size:15px;line-height:1.75;color:#3f3f3f;margin:0 0 .5em 0;padding-left:1em;letter-spacing:.3px;">· <strong style="color:#1a1a1a;">断网</strong>：主签到当天每 30 分钟重试一次，网络恢复后最多等一个间隔就补上；21:00 还有一次兜底</p>
+<p style="font-size:15px;line-height:1.75;color:#3f3f3f;margin:0 0 1.1em 0;padding-left:1em;letter-spacing:.3px;">· <strong style="color:#1a1a1a;">睡眠</strong>：Windows 睡眠时压根不执行计划任务，所以额外挂了「会话解锁」触发器，你一解锁就检查补领</p>
+
+<p style="font-size:15px;line-height:1.75;color:#3f3f3f;margin:0 0 1.1em 0;letter-spacing:.3px;">有个真实插曲：某天 DNS 整整断了 5 分钟，脚本的重试窗口用完、当次放弃了。但重复触发在之后又跑了一次，那天照样没断。</p>
+
+<h2 style="font-size:18px;line-height:1.5;color:#0f172a;font-weight:700;margin:1.8em 0 .7em 0;padding-left:11px;border-left:4px solid #2563eb;">时间要能改，且只能有一处</h2>
+
+<p style="font-size:15px;line-height:1.75;color:#3f3f3f;margin:0 0 1.1em 0;letter-spacing:.3px;">早期我把时间写死在计划任务里，改一次得重跑注册脚本，两边还容易对不上。后来改成 <code style="font-family:Consolas,Monaco,monospace;font-size:13px;background:#f1f5f9;padding:2px 5px;border-radius:3px;color:#c7254e;">config.json</code> 做唯一真源：</p>
+
+<pre style="font-family:Consolas,Monaco,monospace;font-size:13px;line-height:1.7;color:#e2e8f0;background:#1e293b;padding:14px 16px;border-radius:6px;white-space:pre-wrap;margin:0 0 1.3em 0;">python checkin.py --set-time 09:00</pre>
+
+<p style="font-size:15px;line-height:1.75;color:#3f3f3f;margin:0 0 1.1em 0;letter-spacing:.3px;">一条命令做三件事：写回配置 → 重新注册计划任务 → 回读任务 XML 校验一致性。对不上会直接报警并给出修复命令。</p>
+
+<h2 style="font-size:18px;line-height:1.5;color:#0f172a;font-weight:700;margin:1.8em 0 .7em 0;padding-left:11px;border-left:4px solid #2563eb;">上手就三行</h2>
+
+<p style="font-size:15px;line-height:1.75;color:#3f3f3f;margin:0 0 1.1em 0;letter-spacing:.3px;">Windows 10/11 + Python 3.9+，<strong style="color:#1a1a1a;">零第三方依赖</strong>，不用 <code style="font-family:Consolas,Monaco,monospace;font-size:13px;background:#f1f5f9;padding:2px 5px;border-radius:3px;color:#c7254e;">pip install</code>，不需要管理员权限：</p>
+
+<pre style="font-family:Consolas,Monaco,monospace;font-size:13px;line-height:1.7;color:#e2e8f0;background:#1e293b;padding:14px 16px;border-radius:6px;white-space:pre-wrap;margin:0 0 1.3em 0;">git clone https://github.com/ZlaxeyX/workbuddy-auto-checkin.git
+cd workbuddy-auto-checkin
+python checkin.py --discover</pre>
+
+<p style="font-size:15px;line-height:1.75;color:#3f3f3f;margin:0 0 1.1em 0;letter-spacing:.3px;"><code style="font-family:Consolas,Monaco,monospace;font-size:13px;background:#f1f5f9;padding:2px 5px;border-radius:3px;color:#c7254e;">--discover</code> 会做一遍环境体检，把各项条件逐条打出来，哪里没就绪一眼能看到。之后注册定时任务、按需提取一次登录态，就完事了。</p>
+
+<h2 style="font-size:18px;line-height:1.5;color:#0f172a;font-weight:700;margin:1.8em 0 .7em 0;padding-left:11px;border-left:4px solid #2563eb;">写在最后</h2>
+
+<p style="font-size:15px;line-height:1.75;color:#3f3f3f;margin:0 0 1.1em 0;letter-spacing:.3px;">其实这个工具解决的不是积分，是「<strong style="color:#1a1a1a;">每天得惦记一次</strong>」这类事本身。</p>
+
+<p style="font-size:15px;line-height:1.75;color:#3f3f3f;margin:0 0 1.1em 0;letter-spacing:.3px;">日程提醒、打卡、定时备份、每周要手动导一次的表……它们单个都不难，难在永远不能忘。只要一件事需要人按天记着，它就值得交给机器。</p>
+
+<section style="background:#f1f6ff;border-left:4px solid #2563eb;padding:14px 16px;margin:1.4em 0 1.4em 0;border-radius:0 4px 4px 0;">
+<p style="font-size:15px;line-height:1.75;color:#1e3a5f;margin:0;letter-spacing:.3px;">代码和完整踩坑记录都在 GitHub，MIT 开源。点文末「<strong style="color:#2563eb;">阅读原文</strong>」直达；或者在后台回复「<strong style="color:#2563eb;">签到</strong>」，我把地址发给你。</p>
+</section>
+
+<p style="font-size:15px;line-height:1.75;color:#3f3f3f;margin:0 0 1.1em 0;letter-spacing:.3px;">如果顺手觉得有用，给个 star 就是对我最大的鼓励。也欢迎留言说说：你手头最想自动化、却一直没动手的是哪件事？说不定下一篇就写它。</p>
+
+<section style="border-top:1px solid #e5e7eb;margin:1.8em 0 0 0;padding-top:14px;">
+<p style="font-size:13px;line-height:1.7;color:#9ca3af;margin:0;letter-spacing:.3px;">声明：本项目仅供个人学习与自动化实践使用，请仅用于自己拥有且已正常登录的设备与账号。相关自动化可能触及服务条款，使用前请自行确认。</p>
+</section>
+
+</div>
+<!-- ===== article 结束 ===== -->
+</div>
+
+<script>
+(function(){
+  var btn = document.getElementById('copyBtn');
+  var status = document.getElementById('status');
+  btn.addEventListener('click', function(){
+    var article = document.getElementById('article');
+    // 临时摘掉「编辑提示」块，避免被一起复制进公众号正文
+    var hints = Array.prototype.slice.call(article.querySelectorAll('.hint'));
+    var saved = hints.map(function(h){ return {node:h, next:h.nextSibling, parent:h.parentNode}; });
+    hints.forEach(function(h){ h.parentNode.removeChild(h); });
+
+    var range = document.createRange();
+    range.selectNodeContents(article);
+    var sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch(e) { ok = false; }
+    sel.removeAllRanges();
+
+    // 还原提示块
+    saved.reverse().forEach(function(s){ s.parent.insertBefore(s.node, s.next); });
+
+    status.textContent = ok ? '已复制，去公众号后台 Ctrl+V 粘贴' : '复制失败，请手动全选正文区复制';
+    status.style.color = ok ? '#059669' : '#dc2626';
+    setTimeout(function(){ status.textContent=''; }, 6000);
+  });
+})();
+</script>
+</body>
+</html>

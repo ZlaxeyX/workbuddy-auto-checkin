@@ -1,0 +1,114 @@
+我把 WorkBuddy 的签到链路拆了一遍，顺手做了个每日自动签到工具
+
+## 起因
+
+用 WorkBuddy 跑 Agent 任务，积分烧得挺快。而「Buddy 加油站」每天签到能领 100 分，连签 7 天额外给 1000。规则本身不复杂，问题在于**必须每天坚持**——漏一天，连签天数清零，那 1000 分就作废了。
+
+我的记录里明明白白断过两次。于是我想：这种「每天要惦记一次」的活儿，不该由人来惦记。
+
+## 第一步：先看它到底怎么签到的
+
+直接模拟鼠标点击太脆弱，界面一改版就废。我决定先搞清楚它内部怎么工作的。
+
+WorkBuddy 是 Electron 应用，业务代码都在 `resources/app.asar` 里。asar 是二进制打包格式，但内容基本都是明文 JS，用 Python 按字节 offset 搜关键词就能读出来：
+
+```python
+import re
+txt = open(r"...\WorkBuddy\resources\app.asar", "rb").read().decode("utf-8", "replace")
+for m in re.finditer(r'"/billing/[^"]{0,80}"', txt):
+    print(m.group(0))
+```
+
+跑出来六个接口，签到相关的是这两个：
+
+```js
+/**
+ * 获取每日签到状态
+ * API 端点: POST /billing/meter/checkin-status
+ */
+async getCheckinStatus() {
+    const result = await httpService.post("/billing/meter/checkin-status", {});
+    ...
+}
+/**
+ * 执行每日签到
+ * API 端点: POST /billing/meter/daily-checkin
+ */
+async claimDailyCheckin() {
+    const result = await httpService.post("/billing/meter/daily-checkin", {});
+    ...
+}
+```
+
+鉴权就是标准 Bearer，域名从客户端日志里能看到实际请求头。
+
+## 第二步：一个关键发现
+
+继续往下读代码，我发现 `handleClaim` 这个领取函数**只有两个调用点，都是点击触发**——点头像旁的签到气泡才会真正调接口。
+
+也就是说，客户端虽然启动后会刷新签到状态，但「领取」这个动作是绑在 UI 上的，不是稳定契约。
+
+所以只靠「保证客户端开着」并不够。真正无人值守，得直接调接口。于是工具做成了**双模式**：
+- `token` 模式：直连接口，与界面无关
+- `client` 模式：不碰任何凭据，只负责把客户端拉起来 + 核验结果
+
+## 第三步：怎么确认「真的领到了」
+
+调完接口不能只看 HTTP 200 就算成功。客户端把签到链路写进了日志：
+
+```
+%USERPROFILE%\.workbuddy\logs\main.log
+```
+
+格式是 JSON Lines，里面能看到完整的证据链：
+
+```json
+{"timestamp":"...","scope":"queue-diag","message":["[Checkin] claimDailyCheckin success",{"credit":100,"streak_days":1}]}
+```
+
+注意时间戳是 **UTC**，比对当天记录时必须换算本地时区，否则跨零点会误判。
+
+## 第四步：别让它重复领
+
+这是自动化工具最容易翻车的地方——早上领过，晚上补签任务又跑一遍。
+
+我加了三层防护：
+1. 本地 `state/last-run.json` 记录当天已领，直接跳过
+2. token 模式下先查 `checkin-status`，`today_checked_in=true` 就不调领取
+3. 服务端本身按天幂等，重复调用只会返回「已签到」
+
+三层任意一层生效都不会重复领。
+
+## 第五步：时间要能改
+
+一开始我把时间写死在计划任务里，后来发现这样很别扭：用户想改时间就得重跑一遍注册脚本，两边还容易不一致。
+
+后来改成 **`config.json` 做唯一真源**，加了漂移检测：
+
+```bash
+python checkin.py --set-time 09:00
+```
+
+这一条命令做三件事：写回配置 → 重新注册计划任务 → 回读任务 XML 校验一致性。如果配置和任务对不上，`--show-schedule` 会直接报警并给出修复命令。
+
+## 踩过的坑（这部分可能比正文有用）
+
+1. **子进程输出编码**：中文 Windows 上 PowerShell 子进程输出是 GBK，Python 的 `subprocess.run(text=True)` 默认按 UTF-8 解码，直接抛 `UnicodeDecodeError`。改成捕获 bytes 后多编码兜底。
+2. **BOM**：PowerShell 写 JSON 会带 BOM，Python 侧 `json.load` 会失败，得用 `utf-8-sig`。
+3. **`C:\Windows\System32\Tasks` 未提权不能列目录**，但按已知文件名直接读 XML 可以。所以任务名要在注册时登记下来。
+4. **`ctypes` 拿进程真实路径**：客户端路径别硬编码，用 `OpenProcess` + `QueryFullProcessImageNameW` 直接从运行中的进程拿，最准。
+5. **重复窗口不能跨天**：主签到每 30 分钟重复触发一次是为了断网后自动补领，但持续时长如果设到跨过 24:00，末次触发会把「新一天」的积分提前领掉（实测踩过）。所以现在默认 09:00 起持续 11 小时，20:00 结束。
+6. **睡眠时 Windows 根本不执行计划任务**：额外挂了「会话解锁」触发器，一解锁就检查补领。
+
+## 结果
+
+现在每天 09:00 自动领取，21:00 补签兜底；关机、断网、睡眠都有兜底，连续 31 天没断。零第三方依赖，纯 Python 标准库。
+
+项目开源在 GitHub（MIT）：https://github.com/ZlaxeyX/workbuddy-auto-checkin
+
+```bash
+python checkin.py --discover            # 环境体检
+python checkin.py --set-time 09:00      # 改时间
+```
+
+> 仅供个人学习与自动化实践使用。请仅用于自己拥有且已正常登录的设备与账号。

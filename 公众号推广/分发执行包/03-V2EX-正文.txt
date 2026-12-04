@@ -1,0 +1,29 @@
+做了一个 WorkBuddy 每日自动签到的工具，纯 Python 零依赖
+
+WorkBuddy 的 Buddy 加油站每天签到 100 积分，连签 7 天额外 1000，但断一天就重算。我断过两次，索性做成自动化。
+
+思路是先去读客户端（Electron）打包的代码，找到它自己的签到接口：
+  POST /billing/meter/checkin-status
+  POST /billing/meter/daily-checkin
+鉴权是标准 Bearer。
+
+有个发现值得说一下：它的 handleClaim 只有两个调用点，都是点击触发的。所以光「保证客户端开着」不保险，领取动作绑在 UI 上。
+
+工具做了双模式：
+- token 模式：直连接口，与界面无关，真无人值守
+- client 模式：完全不碰凭据，只保证客户端在线 + 解析日志核验结果
+
+其它几个点：
+- 三层幂等（本地状态 + 服务端状态查询 + 服务端按天去重），21:00 的补签不会重复领
+- 时间可自定义：python checkin.py --set-time 09:00（默认每天 09:00）
+- 关机补跑、断网重试、睡眠唤醒解锁补领
+- --discover 环境体检，7 项检查
+- 纯标准库，不用 pip install
+
+Windows 10/11 + Python 3.9+。计划任务以当前用户身份注册，不需要管理员权限。
+
+https://github.com/ZlaxeyX/workbuddy-auto-checkin
+
+踩坑记录（中文 Windows 上跑子进程的两个编码坑、BOM、任务 XML 读取权限）都写在文章和 README 里了。
+
+仅供个人学习，请只用自己的账号。
