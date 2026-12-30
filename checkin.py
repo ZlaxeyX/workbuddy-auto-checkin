@@ -514,11 +514,11 @@ def _exe_from_running_process(process_name: str) -> str:
         return ""
     candidates: List[int] = []
     try:
-        out = subprocess.run(
+        out = _decode_console(subprocess.run(
             ["tasklist", "/FI", "IMAGENAME eq %s.exe" % process_name, "/NH", "/FO", "CSV"],
-            capture_output=True, text=True, timeout=15,
+            capture_output=True, timeout=15,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        ).stdout
+        ).stdout)
         for line in out.splitlines():
             parts = [p.strip().strip('"') for p in line.strip().split('","')]
             if len(parts) >= 2 and parts[0].lower() == ("%s.exe" % process_name).lower():
@@ -670,11 +670,11 @@ class ClientDriver:
         if not IS_WINDOWS:
             return []
         try:
-            out = subprocess.run(
+            out = _decode_console(subprocess.run(
                 ["tasklist", "/FI", "IMAGENAME eq %s.exe" % self.process_name, "/NH", "/FO", "CSV"],
-                capture_output=True, text=True, timeout=20,
+                capture_output=True, timeout=20,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            ).stdout
+            ).stdout)
         except (OSError, subprocess.SubprocessError) as exc:
             LOG.warning("tasklist 执行失败: %s", exc)
             return []
